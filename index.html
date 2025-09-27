@@ -338,6 +338,57 @@
         let isCanvasDragging = false;
         let lastCanvasPos = { x: 0, y: 0 };
 
+        // Difyとの連携機能
+        function sendResultToDify(data, action = 'update') {
+            const urlParams = new URLSearchParams(window.location.search);
+            const webhookUrl = urlParams.get('webhook');
+            const sessionId = urlParams.get('session') || 'default';
+            
+            if (webhookUrl) {
+                const payload = {
+                    type: 'mindmap-result',
+                    action: action,
+                    data: data,
+                    sessionId: sessionId,
+                    timestamp: new Date().toISOString()
+                };
+                
+                fetch(decodeURIComponent(webhookUrl), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(payload)
+                })
+                .then(response => response.json())
+                .then(result => {
+                    console.log('Difyへの送信成功:', result);
+                })
+                .catch(error => {
+                    console.error('Difyへの送信失敗:', error);
+                });
+            }
+            
+            // iframe内の場合はpostMessageでも送信
+            if (window.parent !== window) {
+                window.parent.postMessage({
+                    type: 'mindmap-result',
+                    action: action,
+                    data: data,
+                    sessionId: sessionId
+                }, '*');
+            }
+        }
+
+        // 自動保存機能（編集時に自動的にDifyに送信）
+        let autoSaveTimeout;
+        function scheduleAutoSave() {
+            clearTimeout(autoSaveTimeout);
+            autoSaveTimeout = setTimeout(() => {
+                sendResultToDify(mindmapData, 'auto-save');
+            }, 2000); // 2秒後に自動保存
+        }
+
         // サンプルデータ（重なりを防ぐため座標を調整済み）
         function loadSampleData() {
             mindmapData = [
@@ -664,7 +715,7 @@
                     if (parentNode) {
                         const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
                         
-                        // シンプルな線の描画 - ノード中心から中心へ
+                        // シンプルな線の描画 - 固定位置から
                         const x1 = (parentNode.x + canvasOffset.x + 100) * zoom;
                         const y1 = (parentNode.y + canvasOffset.y + 20) * zoom;
                         const x2 = (node.x + canvasOffset.x + 10) * zoom;
@@ -686,23 +737,6 @@
             }
             
             drawNodeConnections(mindmapData);
-        }
-
-        function getNodeWidth(nodeData) {
-            // ノードレベルに応じた幅を返す（実際の表示幅に近づける）
-            const element = document.getElementById(`node-${nodeData.id}`);
-            if (element) {
-                return element.offsetWidth;
-            }
-            
-            // フォールバック値
-            switch(nodeData.level) {
-                case 0: return 200;
-                case 1: return 120;
-                case 2: return 140;
-                case 3: return 200;
-                default: return 100;
-            }
         }
 
         function startDrag(e, nodeData) {
@@ -884,14 +918,6 @@
             return null;
         }
 
-        function toggleNodeCollapse(nodeId) {
-            const node = findNode(nodeId);
-            if (node && node.children && node.children.length > 0) {
-                node.collapsed = !node.collapsed;
-                render();
-            }
-        }
-
         function layoutLeft() {
             if (mindmapData.length === 0) return;
             
@@ -941,19 +967,20 @@
         }
 
         function arrangeChildrenLeft(parent, children, level) {
-            // 左側に展開（重なり防止版）
-            const horizontalSpacing = 200;
-            let currentY = parent.y - (children.length - 1) * 60 / 2;
+            // 左側に展開
+            const horizontalSpacing = 220;
+            let currentY = parent.y;
+            
+            // 子ノードの総高を計算して開始位置を決定
+            let totalHeight = children.length * 150;
+            currentY -= totalHeight / 2;
             
             children.forEach((child, index) => {
                 child.x = parent.x - horizontalSpacing;
                 child.y = currentY;
                 child.level = level + 1;
                 
-                // 子ノードの高さを考慮
-                const childDim = getNodeDimensions(child);
-                const spacing = Math.max(80, childDim.height + 30);
-                currentY += spacing;
+                currentY += 150;
                 
                 if (child.children) {
                     arrangeChildrenLeft(child, child.children, level + 1);
@@ -961,20 +988,13 @@
             });
         }
 
-
-
         function arrangeChildrenRight(parent, children, level) {
-            // 右側に展開（重なり防止版）
+            // 右側に展開
             const horizontalSpacing = 220;
             let currentY = parent.y;
             
             // 子ノードの総高を計算して開始位置を決定
-            let totalHeight = 0;
-            children.forEach(child => {
-                const childDim = getNodeDimensions(child);
-                totalHeight += Math.max(100, childDim.height + 50);
-            });
-            
+            let totalHeight = children.length * 150;
             currentY -= totalHeight / 2;
             
             children.forEach((child, index) => {
@@ -982,10 +1002,7 @@
                 child.y = currentY;
                 child.level = level + 1;
                 
-                // 子ノードの高さを考慮した間隔
-                const childDim = getNodeDimensions(child);
-                const spacing = Math.max(100, childDim.height + 50);
-                currentY += spacing;
+                currentY += 150;
                 
                 if (child.children) {
                     arrangeChildrenRight(child, child.children, level + 1);
@@ -1008,6 +1025,44 @@
                     arrangeChildrenRadial(child, child.children, level + 1);
                 }
             });
+        }
+
+        function removeNodeFromData(nodeId, nodes = mindmapData) {
+            for (let i = 0; i < nodes.length; i++) {
+                if (nodes[i].children) {
+                    const childIndex = nodes[i].children.findIndex(child => child.id === nodeId);
+                    if (childIndex !== -1) {
+                        nodes[i].children.splice(childIndex, 1);
+                        return true;
+                    }
+                    if (removeNodeFromData(nodeId, nodes[i].children)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function expandAll() {
+            function expandNode(node) {
+                node.collapsed = false;
+                if (node.children) {
+                    node.children.forEach(expandNode);
+                }
+            }
+            mindmapData.forEach(expandNode);
+            render();
+        }
+
+        function collapseAll() {
+            function collapseNode(node) {
+                if (node.children && node.children.length > 0) {
+                    node.collapsed = true;
+                    node.children.forEach(collapseNode);
+                }
+            }
+            mindmapData.forEach(collapseNode);
+            render();
         }
 
         function zoomIn() {
@@ -1050,6 +1105,7 @@
                 
                 selectedNode.children.push(newChild);
                 render();
+                scheduleAutoSave();
             }
             hideContextMenu();
         }
@@ -1067,30 +1123,16 @@
                 
                 selectedNode = null;
                 render();
+                scheduleAutoSave();
             }
             hideContextMenu();
-        }
-
-        function removeNodeFromData(nodeId, nodes = mindmapData) {
-            for (let i = 0; i < nodes.length; i++) {
-                if (nodes[i].children) {
-                    const childIndex = nodes[i].children.findIndex(child => child.id === nodeId);
-                    if (childIndex !== -1) {
-                        nodes[i].children.splice(childIndex, 1);
-                        return true;
-                    }
-                    if (removeNodeFromData(nodeId, nodes[i].children)) {
-                        return true;
-                    }
-                }
-            }
-            return false;
         }
 
         function changeNodeColor() {
             if (selectedNode) {
                 selectedNode.level = (selectedNode.level + 1) % 4;
                 render();
+                scheduleAutoSave();
             }
             hideContextMenu();
         }
@@ -1186,7 +1228,7 @@
                     const decodedData = JSON.parse(decodeURIComponent(dataParam));
                     mindmapData = decodedData;
                     render();
-                    layoutRight();
+                    centerView();
                     console.log('URLパラメータからデータを読み込みました');
                 } catch (error) {
                     console.error('URLパラメータのデータ解析に失敗:', error);
@@ -1204,7 +1246,7 @@
                 try {
                     mindmapData = event.data.data;
                     render();
-                    layoutRight();
+                    centerView();
                     console.log('postMessageからデータを受信しました');
                 } catch (error) {
                     console.error('postMessageデータの処理に失敗:', error);
@@ -1212,56 +1254,8 @@
             }
         });
 
-        // Difyとの連携機能
-        function sendResultToDify(data, action = 'update') {
-            const urlParams = new URLSearchParams(window.location.search);
-            const webhookUrl = urlParams.get('webhook');
-            const sessionId = urlParams.get('session') || 'default';
-            
-            if (webhookUrl) {
-                const payload = {
-                    type: 'mindmap-result',
-                    action: action,
-                    data: data,
-                    sessionId: sessionId,
-                    timestamp: new Date().toISOString()
-                };
-                
-                fetch(decodeURIComponent(webhookUrl), {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify(payload)
-                })
-                .then(response => response.json())
-                .then(result => {
-                    console.log('Difyへの送信成功:', result);
-                })
-                .catch(error => {
-                    console.error('Difyへの送信失敗:', error);
-                });
-            }
-            
-            // iframe内の場合はpostMessageでも送信
-            if (window.parent !== window) {
-                window.parent.postMessage({
-                    type: 'mindmap-result',
-                    action: action,
-                    data: data,
-                    sessionId: sessionId
-                }, '*');
-            }
-        }
-
-        // 自動保存機能（編集時に自動的にDifyに送信）
-        let autoSaveTimeout;
-        function scheduleAutoSave() {
-            clearTimeout(autoSaveTimeout);
-            autoSaveTimeout = setTimeout(() => {
-                sendResultToDify(mindmapData, 'auto-save');
-            }, 2000); // 2秒後に自動保存
-        }
+        // アプリケーション初期化
+        document.addEventListener('DOMContentLoaded', initializeApp);
     </script>
 </body>
 </html>
