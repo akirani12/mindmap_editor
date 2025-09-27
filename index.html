@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>マインドマップエディタ | 要件定義支援ツール</title>
+    <meta name="description" content="要件定義とテスト仕様書作成を支援するマインドマップエディタ">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #fafafa;
+            overflow: hidden;
+        }
+        
+        .toolbar {
+            background: white;
+            border-bottom: 1px solid #e1e5e9;
+            padding: 10px 20px;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            z-index: 1000;
+            position: relative;
+        }
+        
+        .toolbar h1 {
+            color: #333;
+            font-size: 18px;
+            font-weight: 500;
+            margin-right: 20px;
+        }
+        
+        button {
+            background: #f5f5f5;
+            color: #333;
+            border: 1px solid #ddd;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.15s ease;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        
+        button:hover {
+            background: #e8e8e8;
+            border-color: #ccc;
+        }
+        
+        button:active {
+            background: #ddd;
+        }
+        
+        .canvas {
+            width: 100vw;
+            height: calc(100vh - 50px);
+            position: relative;
+            overflow: hidden;
+            background: white;
+            cursor: grab;
+        }
+        
+        .canvas.dragging {
+            cursor: grabbing;
+        }
+        
+        .svg-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+        
+        .mindmap-node {
+            position: absolute;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 8px 16px;
+            cursor: pointer;
+            user-select: none;
+            z-index: 10;
+            min-width: 100px;
+            max-width: 250px;
+            min-height: 30px;
+            max-height: 120px;
+            text-align: center;
+            font-size: 13px;
+            transition: all 0.15s ease;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow-y: auto;
+            word-wrap: break-word;
+            line-height: 1.3;
+        }
+        
+        .mindmap-node:hover {
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            z-index: 20;
+        }
+        
+        .mindmap-node.selected {
+            border-color: #0066cc;
+            box-shadow: 0 0 0 2px rgba(0, 102, 204, 0.2);
+        }
+        
+        .mindmap-node.dragging {
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            z-index: 30;
+        }
+        
+        .mindmap-node.editing {
+            border-color: #0066cc;
+        }
+        
+        .node-level-0 {
+            background: #333;
+            color: white;
+            font-weight: 600;
+            font-size: 14px;
+            border: none;
+            padding: 12px 20px;
+            max-width: 300px;
+        }
+        
+        .node-level-1 {
+            background: #0066cc;
+            color: white;
+            font-weight: 500;
+            max-width: 200px;
+        }
+        
+        .node-level-2 {
+            background: #f5f5f5;
+            border-color: #bbb;
+            max-width: 180px;
+        }
+        
+        .node-level-3 {
+            background: white;
+            border-color: #ddd;
+            max-width: 250px;
+            max-height: 100px;
+            text-align: left;
+            font-size: 12px;
+            padding: 10px;
+            line-height: 1.4;
+        }
+        
+        .node-input {
+            background: transparent;
+            border: none;
+            outline: none;
+            font-size: inherit;
+            font-weight: inherit;
+            color: inherit;
+            text-align: center;
+            width: 100%;
+            min-width: 100px;
+        }
+        
+        .connection-line {
+            stroke: #999;
+            stroke-width: 1.5;
+            fill: none;
+            pointer-events: none;
+        }
+        
+        .context-menu {
+            position: absolute;
+            background: white;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.1);
+            z-index: 1000;
+            display: none;
+        }
+        
+        .context-menu-item {
+            padding: 8px 16px;
+            cursor: pointer;
+            font-size: 13px;
+            color: #4a5568;
+            border-bottom: 1px solid #f7fafc;
+        }
+        
+        .context-menu-item:hover {
+            background: #f7fafc;
+        }
+        
+        .context-menu-item:last-child {
+            border-bottom: none;
+        }
+        
+        .zoom-controls {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            z-index: 100;
+        }
+        
+        .zoom-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            font-weight: normal;
+            background: white;
+            border: 1px solid #ddd;
+        }
+        
+        .export-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+        }
+        
+        .export-content {
+            background: white;
+            border-radius: 12px;
+            padding: 24px;
+            max-width: 600px;
+            width: 90%;
+            max-height: 80%;
+            overflow-y: auto;
+        }
+        
+        .export-text {
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: 6px;
+            padding: 16px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            margin: 16px 0;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <h1>マインドマップエディタ</h1>
+        <button onclick="loadSampleData()">
+            サンプル読込
+        </button>
+        <button onclick="addNode()">
+            ノード追加
+        </button>
+        <button onclick="centerView()">
+            中央表示
+        </button>
+        <button onclick="layoutLeft()">
+            左まとめ
+        </button>
+        <button onclick="layoutRight()">
+            右まとめ
+        </button>
+        <button onclick="layoutCenter()">
+            センター
+        </button>
+        <button onclick="exportData()">
+            エクスポート
+        </button>
+    </div>
+    
+    <div class="canvas" id="canvas">
+        <svg class="svg-overlay" id="svg-overlay">
+            <!-- 接続線がここに描画される -->
+        </svg>
+        <!-- ノードがここに追加される -->
+    </div>
+    
+    <div class="zoom-controls">
+        <button class="zoom-btn" onclick="zoomIn()">+</button>
+        <button class="zoom-btn" onclick="zoomOut()">−</button>
+        <button class="zoom-btn" onclick="resetZoom()">⌂</button>
+    </div>
+    
+    <div class="context-menu" id="contextMenu">
+        <div class="context-menu-item" onclick="editSelectedNode()">編集</div>
+        <div class="context-menu-item" onclick="addChildToSelected()">子ノード追加</div>
+        <div class="context-menu-item" onclick="deleteSelected()">削除</div>
+        <div class="context-menu-item" onclick="changeNodeColor()">スタイル変更</div>
+    </div>
+    
+    <div class="export-modal" id="exportModal">
+        <div class="export-content">
+            <h2>エクスポート・送信</h2>
+            <div style="display: flex; gap: 10px; margin: 16px 0; flex-wrap: wrap;">
+                <button onclick="exportAsMM()">MM形式</button>
+                <button onclick="exportAsMarkdown()">Markdown</button>
+                <button onclick="exportAsJSON()">JSON</button>
+                <button onclick="sendToDify()" style="background: #4CAF50; color: white;">Difyに送信</button>
+            </div>
+            <div class="export-text" id="exportText"></div>
+            <div style="text-align: right; margin-top: 16px;">
+                <button onclick="closeExportModal()">閉じる</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let mindmapData = [];
+        let nodeIdCounter = 0;
+        let selectedNode = null;
+        let isDragging = false;
+        let dragOffset = { x: 0, y: 0 };
+        let canvasOffset = { x: 0, y: 0 };
+        let zoom = 1;
+        let isCanvasDragging = false;
+        let lastCanvasPos = { x: 0, y: 0 };
+
+        // サンプルデータ（重なりを防ぐため座標を調整済み）
+        function loadSampleData() {
+            mindmapData = [
+                {
+                    id: ++nodeIdCounter,
+                    text: "REQ-XXX: ホワイトバランスはFnボタンから変更ができる",
+                    x: 200,
+                    y: 300,
+                    level: 0,
+                    children: [
+                        {
+                            id: ++nodeIdCounter,
+                            text: "機能適合性",
+                            x: 450,
+                            y: 50,
+                            level: 1,
+                            children: [
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "WB設定機能",
+                                    x: 700,
+                                    y: 20,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "Fnボタン操作により、オートWB、太陽光、曇天、蛍光灯、白熱電球など5種類以上のWBモードを手動で選択できることを確認する。",
+                                            x: 950,
+                                            y: 0,
+                                            level: 3
+                                        }
+                                    ]
+                                },
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "色温度指定機能",
+                                    x: 700,
+                                    y: 120,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "Fnボタン操作により、色温度指定モード（2500K～10000K、100K刻み）でWB設定が可能であることを確認する。",
+                                            x: 950,
+                                            y: 100,
+                                            level: 3
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            id: ++nodeIdCounter,
+                            text: "性能効率性",
+                            x: 450,
+                            y: 200,
+                            level: 1,
+                            children: [
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "応答時間",
+                                    x: 700,
+                                    y: 200,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "Fnボタン押下後、WB設定項目への遷移および選択操作が可能となるまでの時間が0.5秒以内であることを確認する。",
+                                            x: 950,
+                                            y: 200,
+                                            level: 3
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            id: ++nodeIdCounter,
+                            text: "互換性",
+                            x: 450,
+                            y: 300,
+                            level: 1,
+                            children: [
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "レンズ交換",
+                                    x: 700,
+                                    y: 300,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "3種類の異なるレンズ（例：広角、望遠、マクロ）を装着した状態で、FnボタンからのWB変更機能が正常に動作することを確認する。",
+                                            x: 950,
+                                            y: 300,
+                                            level: 3
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            id: ++nodeIdCounter,
+                            text: "使用性",
+                            x: 450,
+                            y: 400,
+                            level: 1,
+                            children: [
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "UI操作性",
+                                    x: 700,
+                                    y: 380,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "FnボタンにWB変更機能を割り当てた状態で、カメラ背面液晶または電子ビューファインダー上で、3回の操作（Fnボタン押下、WB選択、設定決定）以内にWB設定を変更できることを確認する。",
+                                            x: 950,
+                                            y: 380,
+                                            level: 3
+                                        }
+                                    ]
+                                },
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "視認性",
+                                    x: 700,
+                                    y: 500,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "Fnボタン経由でWB設定を変更した際、ライブビュー画像への反映が1秒以内に行われ、設定値の変更が明確に認識できることを確認する。",
+                                            x: 950,
+                                            y: 500,
+                                            level: 3
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            id: ++nodeIdCounter,
+                            text: "信頼性",
+                            x: 450,
+                            y: 600,
+                            level: 1,
+                            children: [
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "状態保持",
+                                    x: 700,
+                                    y: 580,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "電源OFF/ONを50回繰り返した後、Fnボタンからアクセスした前回のWB設定が保持されていることを確認する。",
+                                            x: 950,
+                                            y: 580,
+                                            level: 3
+                                        }
+                                    ]
+                                },
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "エラーハンドリング",
+                                    x: 700,
+                                    y: 680,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "記録メディアがいっぱいの場合にFnボタンからWB変更を試み、エラーメッセージが表示され、操作が中断されることを確認する。",
+                                            x: 950,
+                                            y: 680,
+                                            level: 3
+                                        }
+                                    ]
+                                },
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "長時間動作",
+                                    x: 700,
+                                    y: 780,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "電源投入後、連続して1時間撮影を行った後でも、FnボタンからのWB変更が安定して実行できることを確認する。",
+                                            x: 950,
+                                            y: 780,
+                                            level: 3
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            id: ++nodeIdCounter,
+                            text: "セキュリティ",
+                            x: 450,
+                            y: 850,
+                            level: 1
+                        },
+                        {
+                            id: ++nodeIdCounter,
+                            text: "保守性",
+                            x: 450,
+                            y: 920,
+                            level: 1,
+                            children: [
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "ファームウェア更新",
+                                    x: 700,
+                                    y: 920,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "ファームウェアを最新バージョンに更新した後、FnボタンからのWB変更機能が正常に動作し、設定値が維持されることを確認する。",
+                                            x: 950,
+                                            y: 920,
+                                            level: 3
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            id: ++nodeIdCounter,
+                            text: "移植性",
+                            x: 450,
+                            y: 1020,
+                            level: 1,
+                            children: [
+                                {
+                                    id: ++nodeIdCounter,
+                                    text: "国際化対応",
+                                    x: 700,
+                                    y: 1020,
+                                    level: 2,
+                                    children: [
+                                        {
+                                            id: ++nodeIdCounter,
+                                            text: "カメラの言語設定を日本語、英語、フランス語に変更した後、それぞれの言語設定でFnボタンからのWB変更機能が正しく動作することを確認する。",
+                                            x: 950,
+                                            y: 1020,
+                                            level: 3
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ];
+            
+            render();
+            centerView(); // 中央表示で開始
+        }
+
+        function render() {
+            const canvas = document.getElementById('canvas');
+            
+            // 既存のノードをクリア
+            const existingNodes = canvas.querySelectorAll('.mindmap-node');
+            existingNodes.forEach(node => node.remove());
+            
+            // 全ノードを平坦化
+            const allNodes = [];
+            function flattenNodes(nodes) {
+                nodes.forEach(node => {
+                    allNodes.push(node);
+                    if (node.children) {
+                        flattenNodes(node.children);
+                    }
+                });
+            }
+            flattenNodes(mindmapData);
+            
+            // ノードを描画
+            allNodes.forEach(nodeData => {
+                const nodeElement = createNodeElement(nodeData);
+                canvas.appendChild(nodeElement);
+            });
+            
+            // 接続線を描画
+            drawConnections();
+        }
+
+        function createNodeElement(nodeData) {
+            const node = document.createElement('div');
+            node.className = `mindmap-node node-level-${nodeData.level}`;
+            node.id = `node-${nodeData.id}`;
+            
+            // ズームとオフセットを正しく適用
+            node.style.left = `${(nodeData.x + canvasOffset.x) * zoom}px`;
+            node.style.top = `${(nodeData.y + canvasOffset.y) * zoom}px`;
+            node.style.transform = `scale(${zoom})`;
+            node.style.transformOrigin = 'left top';
+            
+            const textSpan = document.createElement('span');
+            textSpan.textContent = nodeData.text;
+            node.appendChild(textSpan);
+            
+            // イベントリスナー
+            node.addEventListener('mousedown', (e) => startDrag(e, nodeData));
+            node.addEventListener('click', (e) => selectNode(e, nodeData));
+            node.addEventListener('dblclick', (e) => editNode(e, nodeData));
+            node.addEventListener('contextmenu', (e) => showContextMenu(e, nodeData));
+            
+            return node;
+        }
+
+        function drawConnections() {
+            const svg = document.getElementById('svg-overlay');
+            svg.innerHTML = '';
+            
+            function drawNodeConnections(nodes, parentNode = null) {
+                nodes.forEach(node => {
+                    if (parentNode) {
+                        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                        
+                        // シンプルな線の描画 - ノード中心から中心へ
+                        const x1 = (parentNode.x + canvasOffset.x + 100) * zoom;
+                        const y1 = (parentNode.y + canvasOffset.y + 20) * zoom;
+                        const x2 = (node.x + canvasOffset.x + 10) * zoom;
+                        const y2 = (node.y + canvasOffset.y + 20) * zoom;
+                        
+                        line.setAttribute('x1', x1);
+                        line.setAttribute('y1', y1);
+                        line.setAttribute('x2', x2);
+                        line.setAttribute('y2', y2);
+                        line.setAttribute('stroke', '#999');
+                        line.setAttribute('stroke-width', '1.5');
+                        svg.appendChild(line);
+                    }
+                    
+                    if (node.children) {
+                        drawNodeConnections(node.children, node);
+                    }
+                });
+            }
+            
+            drawNodeConnections(mindmapData);
+        }
+
+        function getNodeWidth(nodeData) {
+            // ノードレベルに応じた幅を返す（実際の表示幅に近づける）
+            const element = document.getElementById(`node-${nodeData.id}`);
+            if (element) {
+                return element.offsetWidth;
+            }
+            
+            // フォールバック値
+            switch(nodeData.level) {
+                case 0: return 200;
+                case 1: return 120;
+                case 2: return 140;
+                case 3: return 200;
+                default: return 100;
+            }
+        }
+
+        function startDrag(e, nodeData) {
+            if (e.detail === 2) return; // ダブルクリックの場合は無視
+            
+            selectedNode = nodeData;
+            isDragging = true;
+            
+            const nodeElement = document.getElementById(`node-${nodeData.id}`);
+            nodeElement.classList.add('dragging');
+            
+            // ズームを考慮したドラッグオフセット計算
+            dragOffset.x = e.clientX - (nodeData.x + canvasOffset.x) * zoom;
+            dragOffset.y = e.clientY - (nodeData.y + canvasOffset.y) * zoom;
+            
+            e.preventDefault();
+        }
+
+        function selectNode(e, nodeData) {
+            if (isDragging) return;
+            
+            // 他のノードの選択を解除
+            document.querySelectorAll('.mindmap-node').forEach(node => {
+                node.classList.remove('selected');
+            });
+            
+            selectedNode = nodeData;
+            const nodeElement = document.getElementById(`node-${nodeData.id}`);
+            nodeElement.classList.add('selected');
+            
+            hideContextMenu();
+        }
+
+        function editNode(e, nodeData) {
+            const nodeElement = document.getElementById(`node-${nodeData.id}`);
+            const textSpan = nodeElement.querySelector('span');
+            
+            const input = document.createElement('input');
+            input.className = 'node-input';
+            input.value = nodeData.text;
+            input.style.width = `${Math.max(textSpan.offsetWidth, 100)}px`;
+            
+            nodeElement.classList.add('editing');
+            nodeElement.replaceChild(input, textSpan);
+            
+            input.focus();
+            input.select();
+            
+            function finishEdit() {
+                const newText = input.value.trim();
+                if (newText) {
+                    nodeData.text = newText;
+                    scheduleAutoSave(); // 自動保存をスケジュール
+                }
+                
+                const newSpan = document.createElement('span');
+                newSpan.textContent = nodeData.text;
+                nodeElement.replaceChild(newSpan, input);
+                nodeElement.classList.remove('editing');
+            }
+            
+            input.onblur = finishEdit;
+            input.onkeydown = (e) => {
+                if (e.key === 'Enter') {
+                    finishEdit();
+                } else if (e.key === 'Escape') {
+                    const newSpan = document.createElement('span');
+                    newSpan.textContent = nodeData.text;
+                    nodeElement.replaceChild(newSpan, input);
+                    nodeElement.classList.remove('editing');
+                }
+                e.stopPropagation();
+            };
+        }
+
+        function showContextMenu(e, nodeData) {
+            e.preventDefault();
+            selectedNode = nodeData;
+            
+            const contextMenu = document.getElementById('contextMenu');
+            contextMenu.style.display = 'block';
+            contextMenu.style.left = `${e.clientX}px`;
+            contextMenu.style.top = `${e.clientY}px`;
+        }
+
+        function hideContextMenu() {
+            document.getElementById('contextMenu').style.display = 'none';
+        }
+
+        // マウスイベント
+        document.addEventListener('mousemove', (e) => {
+            if (isDragging && selectedNode) {
+                // ズームを考慮したドラッグ計算
+                selectedNode.x = (e.clientX - dragOffset.x) / zoom - canvasOffset.x;
+                selectedNode.y = (e.clientY - dragOffset.y) / zoom - canvasOffset.y;
+                
+                const nodeElement = document.getElementById(`node-${selectedNode.id}`);
+                nodeElement.style.left = `${(selectedNode.x + canvasOffset.x) * zoom}px`;
+                nodeElement.style.top = `${(selectedNode.y + canvasOffset.y) * zoom}px`;
+                
+                drawConnections();
+            } else if (isCanvasDragging) {
+                const deltaX = e.clientX - lastCanvasPos.x;
+                const deltaY = e.clientY - lastCanvasPos.y;
+                
+                canvasOffset.x += deltaX / zoom;
+                canvasOffset.y += deltaY / zoom;
+                
+                lastCanvasPos.x = e.clientX;
+                lastCanvasPos.y = e.clientY;
+                
+                render();
+            }
+        });
+
+        document.addEventListener('mouseup', () => {
+            if (isDragging) {
+                document.querySelectorAll('.mindmap-node').forEach(node => {
+                    node.classList.remove('dragging');
+                });
+            }
+            isDragging = false;
+            isCanvasDragging = false;
+            document.getElementById('canvas').classList.remove('dragging');
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.mindmap-node') && !e.target.closest('.context-menu')) {
+                hideContextMenu();
+                document.querySelectorAll('.mindmap-node').forEach(node => {
+                    node.classList.remove('selected');
+                });
+                selectedNode = null;
+            }
+        });
+
+        // キャンバスドラッグ
+        document.getElementById('canvas').addEventListener('mousedown', (e) => {
+            if (!e.target.closest('.mindmap-node')) {
+                isCanvasDragging = true;
+                lastCanvasPos.x = e.clientX;
+                lastCanvasPos.y = e.clientY;
+                document.getElementById('canvas').classList.add('dragging');
+            }
+        });
+
+        // 機能関数
+        function addNode() {
+            const newNode = {
+                id: ++nodeIdCounter,
+                text: "新しいノード",
+                x: 400 - canvasOffset.x,
+                y: 300 - canvasOffset.y,
+                level: 0
+            };
+            
+            mindmapData.push(newNode);
+            render();
+        }
+
+        function centerView() {
+            if (mindmapData.length === 0) return;
+            
+            canvasOffset.x = 0;
+            canvasOffset.y = 0;
+            render();
+        }
+
+        function findNode(nodeId, nodes = mindmapData) {
+            for (let node of nodes) {
+                if (node.id === nodeId) {
+                    return node;
+                }
+                if (node.children) {
+                    const found = findNode(nodeId, node.children);
+                    if (found) return found;
+                }
+            }
+            return null;
+        }
+
+        function toggleNodeCollapse(nodeId) {
+            const node = findNode(nodeId);
+            if (node && node.children && node.children.length > 0) {
+                node.collapsed = !node.collapsed;
+                render();
+            }
+        }
+
+        function layoutLeft() {
+            if (mindmapData.length === 0) return;
+            
+            // 左側レイアウト：ルートを右に配置し、子ノードを左に展開
+            mindmapData.forEach((rootNode, index) => {
+                rootNode.x = 600;
+                rootNode.y = 300 + index * 120;
+                
+                if (rootNode.children) {
+                    arrangeChildrenLeft(rootNode, rootNode.children, 0);
+                }
+            });
+            
+            render();
+        }
+
+        function layoutRight() {
+            if (mindmapData.length === 0) return;
+            
+            // 右側レイアウト：ルートを左に配置し、子ノードを右に展開
+            mindmapData.forEach((rootNode, index) => {
+                rootNode.x = 200;
+                rootNode.y = 300 + index * 120;
+                
+                if (rootNode.children) {
+                    arrangeChildrenRight(rootNode, rootNode.children, 0);
+                }
+            });
+            
+            render();
+        }
+
+        function layoutCenter() {
+            if (mindmapData.length === 0) return;
+            
+            // 中央レイアウト：ルートを中央に配置し、子ノードを放射状に展開
+            mindmapData.forEach((rootNode, index) => {
+                rootNode.x = 400;
+                rootNode.y = 300 + index * 120;
+                
+                if (rootNode.children) {
+                    arrangeChildrenRadial(rootNode, rootNode.children, 0);
+                }
+            });
+            
+            render();
+        }
+
+        function arrangeChildrenLeft(parent, children, level) {
+            // 左側に展開（重なり防止版）
+            const horizontalSpacing = 200;
+            let currentY = parent.y - (children.length - 1) * 60 / 2;
+            
+            children.forEach((child, index) => {
+                child.x = parent.x - horizontalSpacing;
+                child.y = currentY;
+                child.level = level + 1;
+                
+                // 子ノードの高さを考慮
+                const childDim = getNodeDimensions(child);
+                const spacing = Math.max(80, childDim.height + 30);
+                currentY += spacing;
+                
+                if (child.children) {
+                    arrangeChildrenLeft(child, child.children, level + 1);
+                }
+            });
+        }
+
+
+
+        function arrangeChildrenRight(parent, children, level) {
+            // 右側に展開（重なり防止版）
+            const horizontalSpacing = 220;
+            let currentY = parent.y;
+            
+            // 子ノードの総高を計算して開始位置を決定
+            let totalHeight = 0;
+            children.forEach(child => {
+                const childDim = getNodeDimensions(child);
+                totalHeight += Math.max(100, childDim.height + 50);
+            });
+            
+            currentY -= totalHeight / 2;
+            
+            children.forEach((child, index) => {
+                child.x = parent.x + horizontalSpacing;
+                child.y = currentY;
+                child.level = level + 1;
+                
+                // 子ノードの高さを考慮した間隔
+                const childDim = getNodeDimensions(child);
+                const spacing = Math.max(100, childDim.height + 50);
+                currentY += spacing;
+                
+                if (child.children) {
+                    arrangeChildrenRight(child, child.children, level + 1);
+                }
+            });
+        }
+
+        function arrangeChildrenRadial(parent, children, level) {
+            // 放射状に展開
+            const radius = 150 + level * 50;
+            const angleStep = (2 * Math.PI) / children.length;
+            
+            children.forEach((child, index) => {
+                const angle = index * angleStep - Math.PI / 2; // 上から開始
+                child.x = parent.x + Math.cos(angle) * radius;
+                child.y = parent.y + Math.sin(angle) * radius;
+                child.level = level + 1;
+                
+                if (child.children) {
+                    arrangeChildrenRadial(child, child.children, level + 1);
+                }
+            });
+        }
+
+        function zoomIn() {
+            zoom = Math.min(zoom * 1.2, 3);
+            render();
+        }
+
+        function zoomOut() {
+            zoom = Math.max(zoom / 1.2, 0.3);
+            render();
+        }
+
+        function resetZoom() {
+            zoom = 1;
+            render();
+        }
+
+        // コンテキストメニュー機能
+        function editSelectedNode() {
+            if (selectedNode) {
+                const nodeElement = document.getElementById(`node-${selectedNode.id}`);
+                editNode({ target: nodeElement }, selectedNode);
+            }
+            hideContextMenu();
+        }
+
+        function addChildToSelected() {
+            if (selectedNode) {
+                if (!selectedNode.children) {
+                    selectedNode.children = [];
+                }
+                
+                const newChild = {
+                    id: ++nodeIdCounter,
+                    text: "新しい子ノード",
+                    x: selectedNode.x + 150,
+                    y: selectedNode.y + 50,
+                    level: selectedNode.level + 1
+                };
+                
+                selectedNode.children.push(newChild);
+                render();
+            }
+            hideContextMenu();
+        }
+
+        function deleteSelected() {
+            if (selectedNode && confirm('このノードを削除しますか？')) {
+                // ルートノードの場合
+                const rootIndex = mindmapData.findIndex(node => node.id === selectedNode.id);
+                if (rootIndex !== -1) {
+                    mindmapData.splice(rootIndex, 1);
+                } else {
+                    // 子ノードの場合は再帰的に検索して削除
+                    removeNodeFromData(selectedNode.id);
+                }
+                
+                selectedNode = null;
+                render();
+            }
+            hideContextMenu();
+        }
+
+        function removeNodeFromData(nodeId, nodes = mindmapData) {
+            for (let i = 0; i < nodes.length; i++) {
+                if (nodes[i].children) {
+                    const childIndex = nodes[i].children.findIndex(child => child.id === nodeId);
+                    if (childIndex !== -1) {
+                        nodes[i].children.splice(childIndex, 1);
+                        return true;
+                    }
+                    if (removeNodeFromData(nodeId, nodes[i].children)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function changeNodeColor() {
+            if (selectedNode) {
+                selectedNode.level = (selectedNode.level + 1) % 4;
+                render();
+            }
+            hideContextMenu();
+        }
+
+        // エクスポート機能
+        function exportData() {
+            document.getElementById('exportModal').style.display = 'flex';
+        }
+
+        function closeExportModal() {
+            document.getElementById('exportModal').style.display = 'none';
+        }
+
+        function sendToDify() {
+            sendResultToDify(mindmapData, 'manual-export');
+            const status = document.createElement('div');
+            status.textContent = 'Difyに送信しました';
+            status.style.cssText = 'background: #4CAF50; color: white; padding: 10px; border-radius: 4px; margin: 10px 0;';
+            document.getElementById('exportText').parentNode.insertBefore(status, document.getElementById('exportText'));
+            setTimeout(() => status.remove(), 3000);
+        }
+
+        function exportAsMM() {
+            function nodeToXML(node, depth = 0) {
+                const indent = '  '.repeat(depth);
+                let xml = `${indent}<node TEXT="${escapeXML(node.text)}">`;
+                
+                if (node.children && node.children.length > 0) {
+                    xml += '\n';
+                    node.children.forEach(child => {
+                        xml += nodeToXML(child, depth + 1) + '\n';
+                    });
+                    xml += indent;
+                }
+                
+                xml += '</node>';
+                return xml;
+            }
+            
+            function escapeXML(text) {
+                return text
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+            
+            let xml = '<?xml version="1.0" encoding="utf-8"?>\n<map version="0.9.0">\n';
+            mindmapData.forEach(node => {
+                xml += nodeToXML(node, 1) + '\n';
+            });
+            xml += '</map>';
+            
+            document.getElementById('exportText').textContent = xml;
+        }
+
+        function exportAsMarkdown() {
+            function nodeToMarkdown(node, depth = 0) {
+                const indent = '  '.repeat(depth);
+                let markdown = `${indent}- ${node.text}\n`;
+                
+                if (node.children && node.children.length > 0) {
+                    node.children.forEach(child => {
+                        markdown += nodeToMarkdown(child, depth + 1);
+                    });
+                }
+                
+                return markdown;
+            }
+            
+            let markdown = '# マインドマップ\n\n';
+            mindmapData.forEach(node => {
+                markdown += nodeToMarkdown(node);
+                markdown += '\n';
+            });
+            
+            document.getElementById('exportText').textContent = markdown;
+        }
+
+        function exportAsJSON() {
+            document.getElementById('exportText').textContent = JSON.stringify(mindmapData, null, 2);
+        }
+
+        // 初期化とデータ読み込み
+        function initializeApp() {
+            // URLパラメータからデータを取得
+            const urlParams = new URLSearchParams(window.location.search);
+            const dataParam = urlParams.get('data');
+            
+            if (dataParam) {
+                try {
+                    const decodedData = JSON.parse(decodeURIComponent(dataParam));
+                    mindmapData = decodedData;
+                    render();
+                    layoutRight();
+                    console.log('URLパラメータからデータを読み込みました');
+                } catch (error) {
+                    console.error('URLパラメータのデータ解析に失敗:', error);
+                    render();
+                }
+            } else {
+                // デフォルト表示
+                render();
+            }
+        }
+
+        // postMessage APIでのデータ受信（iframe埋め込み用）
+        window.addEventListener('message', (event) => {
+            if (event.data.type === 'mindmap-data') {
+                try {
+                    mindmapData = event.data.data;
+                    render();
+                    layoutRight();
+                    console.log('postMessageからデータを受信しました');
+                } catch (error) {
+                    console.error('postMessageデータの処理に失敗:', error);
+                }
+            }
+        });
+
+        // Difyとの連携機能
+        function sendResultToDify(data, action = 'update') {
+            const urlParams = new URLSearchParams(window.location.search);
+            const webhookUrl = urlParams.get('webhook');
+            const sessionId = urlParams.get('session') || 'default';
+            
+            if (webhookUrl) {
+                const payload = {
+                    type: 'mindmap-result',
+                    action: action,
+                    data: data,
+                    sessionId: sessionId,
+                    timestamp: new Date().toISOString()
+                };
+                
+                fetch(decodeURIComponent(webhookUrl), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(payload)
+                })
+                .then(response => response.json())
+                .then(result => {
+                    console.log('Difyへの送信成功:', result);
+                })
+                .catch(error => {
+                    console.error('Difyへの送信失敗:', error);
+                });
+            }
+            
+            // iframe内の場合はpostMessageでも送信
+            if (window.parent !== window) {
+                window.parent.postMessage({
+                    type: 'mindmap-result',
+                    action: action,
+                    data: data,
+                    sessionId: sessionId
+                }, '*');
+            }
+        }
+
+        // 自動保存機能（編集時に自動的にDifyに送信）
+        let autoSaveTimeout;
+        function scheduleAutoSave() {
+            clearTimeout(autoSaveTimeout);
+            autoSaveTimeout = setTimeout(() => {
+                sendResultToDify(mindmapData, 'auto-save');
+            }, 2000); // 2秒後に自動保存
+        }
+    </script>
+</body>
+</html>
